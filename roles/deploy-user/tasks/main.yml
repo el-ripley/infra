@@ -1,0 +1,65 @@
+---
+- name: Create deploy group
+  group:
+    name: "{{ deploy_group }}"
+    state: present
+
+- name: Create deploy user
+  user:
+    name: "{{ deploy_user }}"
+    group: "{{ deploy_group }}"
+    home: "{{ deploy_user_home }}"
+    shell: /bin/bash
+    create_home: yes
+    system: no
+
+- name: Create .ssh directory for deploy user
+  file:
+    path: "{{ deploy_user_home }}/.ssh"
+    state: directory
+    owner: "{{ deploy_user }}"
+    group: "{{ deploy_group }}"
+    mode: '0700'
+
+- name: Get SSH public key content
+  slurp:
+    src: "{{ lookup('env', 'HOME') }}/.ssh/ripley1.pub"
+  register: ssh_pub_key
+  delegate_to: localhost
+  become: false
+
+- name: Copy SSH public key to deploy user
+  copy:
+    content: "{{ ssh_pub_key.content | b64decode }}"
+    dest: "{{ deploy_user_home }}/.ssh/authorized_keys"
+    owner: "{{ deploy_user }}"
+    group: "{{ deploy_group }}"
+    mode: '0600'
+
+- name: Create sudoers file for deploy user
+  copy:
+    content: |
+      # Allow deploy user to run docker commands without password
+      {{ deploy_user }} ALL=(ALL) NOPASSWD: /usr/bin/docker, /usr/bin/docker-compose, /usr/local/bin/docker-compose
+      # Allow deploy user to manage systemd services
+      {{ deploy_user }} ALL=(ALL) NOPASSWD: /bin/systemctl start *, /bin/systemctl stop *, /bin/systemctl restart *, /bin/systemctl status *
+      # Allow deploy user to read logs
+      {{ deploy_user }} ALL=(ALL) NOPASSWD: /bin/journalctl
+    dest: "/etc/sudoers.d/{{ deploy_user }}"
+    mode: '0440'
+    validate: 'visudo -cf %s'
+
+- name: Add deploy user to docker group
+  user:
+    name: "{{ deploy_user }}"
+    groups: docker
+    append: yes
+
+- name: Create deploy directory
+  file:
+    path: "{{ deploy_base_dir }}"
+    state: directory
+    owner: "{{ deploy_user }}"
+    group: "{{ deploy_group }}"
+    mode: '0750'
+

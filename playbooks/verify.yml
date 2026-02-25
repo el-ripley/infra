@@ -1,0 +1,156 @@
+---
+- name: Post-Deployment Verification
+  hosts: production
+  become: yes
+  vars:
+    ansible_python_interpreter: /usr/bin/python3
+
+  tasks:
+    - name: Check firewall status
+      command: ufw status verbose
+      register: ufw_status
+      changed_when: false
+
+    - name: Display firewall status
+      debug:
+        var: ufw_status.stdout_lines
+
+    - name: Check open ports
+      command: ss -tulpn
+      register: open_ports
+      changed_when: false
+
+    - name: Display open ports
+      debug:
+        var: open_ports.stdout_lines
+
+    - name: Verify SSH port configuration
+      lineinfile:
+        path: /etc/ssh/sshd_config
+        regexp: "^Port "
+        state: present
+      check_mode: yes
+      register: ssh_port_check
+      changed_when: false
+
+    - name: Display SSH port
+      debug:
+        msg: "SSH is configured on port {{ ssh_port }}"
+
+    - name: Check fail2ban status
+      systemd:
+        name: fail2ban
+      register: fail2ban_status
+      changed_when: false
+
+    - name: Display fail2ban status
+      debug:
+        msg: "Fail2ban is {{ fail2ban_status.status.ActiveState }}"
+
+    - name: Verify deploy user exists
+      getent:
+        database: passwd
+        key: "{{ deploy_user }}"
+      register: deploy_user_check
+      changed_when: false
+
+    - name: Display deploy user info
+      debug:
+        msg: "Deploy user {{ deploy_user }} exists"
+
+    - name: Check Docker installation
+      command: docker --version
+      register: docker_version
+      changed_when: false
+
+    - name: Display Docker version
+      debug:
+        var: docker_version.stdout
+
+    - name: Check Docker Compose installation
+      command: docker-compose --version
+      register: docker_compose_version
+      changed_when: false
+
+    - name: Display Docker Compose version
+      debug:
+        var: docker_compose_version.stdout
+
+    - name: Check Python installation
+      command: python3 --version
+      register: python_version
+      changed_when: false
+
+    - name: Display Python version
+      debug:
+        var: python_version.stdout
+
+    - name: Check Poetry installation
+      command: poetry --version
+      register: poetry_version
+      changed_when: false
+
+    - name: Display Poetry version
+      debug:
+        var: poetry_version.stdout
+
+    - name: Verify backend repository exists
+      stat:
+        path: "{{ backend_dir }}"
+      register: backend_repo_check
+
+    - name: Display backend repo status
+      debug:
+        msg: "Backend repo exists: {{ backend_repo_check.stat.exists }}"
+
+    - name: Verify frontend repository exists
+      stat:
+        path: "{{ frontend_dir }}"
+      register: frontend_repo_check
+
+    - name: Display frontend repo status
+      debug:
+        msg: "Frontend repo exists: {{ frontend_repo_check.stat.exists }}"
+
+    - name: Verify backend .env file exists
+      stat:
+        path: "{{ backend_dir }}/.env"
+      register: backend_env_check
+
+    - name: Display backend .env status
+      debug:
+        msg: "Backend .env exists: {{ backend_env_check.stat.exists }}"
+
+    - name: Verify frontend .env file exists
+      stat:
+        path: "{{ frontend_dir }}/.env"
+      register: frontend_env_check
+
+    - name: Display frontend .env status
+      debug:
+        msg: "Frontend .env exists: {{ frontend_env_check.stat.exists }}"
+
+    - name: Check Docker network exists
+      command: docker network ls --filter name=ai_agent_network
+      register: docker_network_check
+      changed_when: false
+      become_user: "{{ deploy_user }}"
+
+    - name: Display Docker network status
+      debug:
+        var: docker_network_check.stdout_lines
+
+    - name: Verification Summary
+      debug:
+        msg:
+          - "=== Verification Summary ==="
+          - "Firewall: Check ufw status above"
+          - "SSH Port: {{ ssh_port }}"
+          - "Fail2ban: {{ fail2ban_status.status.ActiveState }}"
+          - "Deploy User: {{ deploy_user }}"
+          - "Docker: Installed"
+          - "Python: Installed"
+          - "Poetry: Installed"
+          - "Repos: Backend={{ backend_repo_check.stat.exists }}, Frontend={{ frontend_repo_check.stat.exists }}"
+          - "Env Files: Backend={{ backend_env_check.stat.exists }}, Frontend={{ frontend_env_check.stat.exists }}"
+

@@ -1,0 +1,43 @@
+---
+- name: Install Python and dependencies
+  apt:
+    name:
+      - python3
+      - python3-dev
+      - python3-pip
+      - python3-venv
+      - build-essential
+      - libssl-dev
+      - libffi-dev
+    state: present
+
+- name: Install Poetry using official installer
+  shell: |
+    curl -sSL https://install.python-poetry.org | python3 -
+  args:
+    creates: /root/.local/bin/poetry
+  become_user: root
+
+- name: Add Poetry to PATH for deploy user
+  lineinfile:
+    path: "{{ deploy_user_home }}/.bashrc"
+    line: 'export PATH="$HOME/.local/bin:$PATH"'
+    create: yes
+    owner: "{{ deploy_user }}"
+    group: "{{ deploy_group }}"
+    mode: '0644'
+
+- name: Configure Poetry to create virtualenvs in project
+  shell: |
+    /root/.local/bin/poetry config virtualenvs.in-project true
+  become_user: root
+  changed_when: false
+
+- name: Create symlink for Poetry in /usr/local/bin
+  file:
+    src: /root/.local/bin/poetry
+    dest: /usr/local/bin/poetry
+    state: link
+    owner: root
+    group: root
+

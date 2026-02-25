@@ -1,0 +1,12 @@
+---
+all:
+  children:
+    production:
+      hosts:
+        ripley-server:
+          ansible_host: YOUR_SERVER_IP        # e.g. 192.168.1.100
+          ansible_user: root
+          ansible_ssh_private_key_file: ~/.ssh/your_ssh_key
+          # SSH port: 22 for initial setup, update to custom port after hardening
+          # ansible_port: 22822
+          ansible_port: 22

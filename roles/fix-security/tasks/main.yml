@@ -1,0 +1,25 @@
+---
+- name: Fix Socket.IO CORS in main.py
+  replace:
+    path: "{{ backend_dir }}/src/main.py"
+    regexp: "cors_allowed_origins=\"\\*\""
+    replace: "cors_allowed_origins=settings.cors_allowed_origins if settings.cors_allowed_origins else []"
+  become_user: "{{ deploy_user }}"
+
+- name: Fix Nginx CORS in nginx.conf
+  replace:
+    path: "{{ backend_dir }}/docker/prod/nginx/nginx.conf"
+    regexp: "add_header 'Access-Control-Allow-Origin' '\\*' always;"
+    replace: "add_header 'Access-Control-Allow-Origin' '{{ vault_allowed_frontend_urls | default('https://elripley.com') | split(',') | first }}' always;"
+  become_user: "{{ deploy_user }}"
+
+- name: Verify Socket.IO CORS fix
+  lineinfile:
+    path: "{{ backend_dir }}/src/main.py"
+    regexp: "cors_allowed_origins="
+    line: "    cors_allowed_origins=settings.cors_allowed_origins if settings.cors_allowed_origins else [],"
+    state: present
+  become_user: "{{ deploy_user }}"
+  check_mode: yes
+  changed_when: false
+

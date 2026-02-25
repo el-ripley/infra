@@ -1,0 +1,98 @@
+---
+- name: Security Hardening & Application Deployment
+  hosts: production
+  become: true
+  vars_files:
+    - ../secrets/vault.yml
+    - ../group_vars/production.yml
+  vars:
+    ansible_python_interpreter: /usr/bin/python3
+
+  pre_tasks:
+    - name: Update apt cache
+      apt:
+        update_cache: yes
+        cache_valid_time: 3600
+      when: ansible_os_family == "Debian"
+
+  roles:
+    # Phase 1: Security Hardening (Highest Priority)
+    - role: security
+      tags:
+        - security
+        - hardening
+
+    # Phase 2: System Setup
+    - role: system
+      tags:
+        - system
+        - packages
+
+    # Phase 3: Development Tools (cài Docker trước để có docker group)
+    - role: docker
+      tags:
+        - docker
+        - tools
+
+    # Phase 4: User & Access Setup (sau Docker để có thể add vào docker group)
+    - role: deploy-user
+      tags:
+        - user
+        - access
+
+    - role: python
+      tags:
+        - python
+        - poetry
+        - tools
+
+    # Phase 5: Git & Repositories
+    - role: git
+      tags:
+        - git
+        - repos
+
+    # Phase 6: Environment Files
+    - role: env-files
+      tags:
+        - env
+        - config
+      vars:
+        vault_openai_api_key: "{{ vault_openai_api_key | default('') }}"
+        vault_jwt_secret_key: "{{ vault_jwt_secret_key }}"
+        vault_encryption_key: "{{ vault_encryption_key }}"
+        vault_fb_webhook_verify_token: "{{ vault_fb_webhook_verify_token }}"
+        vault_fb_app_id: "{{ vault_fb_app_id }}"
+        vault_fb_app_secret: "{{ vault_fb_app_secret }}"
+        vault_postgres_password: "{{ vault_postgres_password }}"
+        vault_redis_password: "{{ vault_redis_password }}"
+        vault_aws_access_key_id: "{{ vault_aws_access_key_id | default('') }}"
+        vault_aws_secret_access_key: "{{ vault_aws_secret_access_key | default('') }}"
+        vault_aws_bucket_name: "{{ vault_aws_bucket_name | default('') }}"
+        vault_backend_url: "{{ vault_backend_url | default('https://be.elripley.com') }}"
+        vault_allowed_frontend_urls: "{{ vault_allowed_frontend_urls | default('https://elripley.com,https://www.elripley.com') }}"
+        vault_frontend_redirect_url: "{{ vault_frontend_redirect_url | default('https://elripley.com') }}"
+
+    # Phase 7: Application Security Fixes
+    - role: fix-security
+      tags:
+        - security
+        - fixes
+      vars:
+        vault_allowed_frontend_urls: "{{ vault_allowed_frontend_urls | default('https://elripley.com,https://www.elripley.com') }}"
+
+  post_tasks:
+    - name: Display deployment summary
+      debug:
+        msg:
+          - "Deployment completed successfully!"
+          - "Deploy user: {{ deploy_user }}"
+          - "Backend directory: {{ backend_dir }}"
+          - "Frontend directory: {{ frontend_dir }}"
+          - "SSH port: {{ ssh_port }}"
+          - "Remember to:"
+          - "  1. Test SSH connection on port {{ ssh_port }}"
+          - "  2. Verify firewall rules"
+          - "  3. Check fail2ban status"
+          - "  4. Review .env files in both repos"
+

@@ -1,0 +1,91 @@
+---
+- name: Install Git
+  apt:
+    name: git
+    state: present
+
+- name: Create .ssh directory for deploy user
+  file:
+    path: "{{ deploy_user_home }}/.ssh"
+    state: directory
+    owner: "{{ deploy_user }}"
+    group: "{{ deploy_group }}"
+    mode: '0700'
+
+- name: Copy GitLab SSH key to deploy user
+  copy:
+    src: "~/.ssh/{{ gitlab_ssh_key_name }}"
+    dest: "{{ deploy_user_home }}/.ssh/{{ gitlab_ssh_key_name }}"
+    owner: "{{ deploy_user }}"
+    group: "{{ deploy_group }}"
+    mode: '0600'
+  become: true
+  become_user: root
+
+- name: Create SSH config for GitLab
+  copy:
+    content: |
+      Host {{ gitlab_host_alias }}
+        HostName gitlab.com
+        User git
+        IdentityFile {{ deploy_user_home }}/.ssh/{{ gitlab_ssh_key_name }}
+        IdentitiesOnly yes
+    dest: "{{ deploy_user_home }}/.ssh/config"
+    owner: "{{ deploy_user }}"
+    group: "{{ deploy_group }}"
+    mode: '0600'
+
+- name: Configure Git user
+  command: git config --global {{ item.name }} "{{ item.value }}"
+  become_user: "{{ deploy_user }}"
+  loop:
+    - { name: 'user.name', value: 'Deploy User' }
+    - { name: 'user.email', value: 'deploy@elripley.com' }
+    - { name: 'init.defaultBranch', value: 'main' }
+
+- name: Accept GitLab host key
+  shell: |
+    ssh-keyscan -H gitlab.com >> {{ deploy_user_home }}/.ssh/known_hosts 2>/dev/null || true
+  become_user: "{{ deploy_user }}"
+  changed_when: false
+  ignore_errors: yes
+
+- name: Ensure known_hosts has correct permissions
+  file:
+    path: "{{ deploy_user_home }}/.ssh/known_hosts"
+    owner: "{{ deploy_user }}"
+    group: "{{ deploy_group }}"
+    mode: '0600'
+  ignore_errors: yes
+
+- name: Clone backend repository
+  git:
+    repo: "{{ backend_repo }}"
+    dest: "{{ backend_dir }}"
+    version: main
+    update: yes
+  become_user: "{{ deploy_user }}"
+  environment:
+    GIT_SSH_COMMAND: "ssh -i {{ deploy_user_home }}/.ssh/{{ gitlab_ssh_key_name }} -o IdentitiesOnly=yes"
+
+- name: Clone frontend repository
+  git:
+    repo: "{{ frontend_repo }}"
+    dest: "{{ frontend_dir }}"
+    version: main
+    update: yes
+  become_user: "{{ deploy_user }}"
+  environment:
+    GIT_SSH_COMMAND: "ssh -i {{ deploy_user_home }}/.ssh/{{ gitlab_ssh_key_name }} -o IdentitiesOnly=yes"
+
+- name: Set correct permissions on repos
+  file:
+    path: "{{ item }}"
+    owner: "{{ deploy_user }}"
+    group: "{{ deploy_group }}"
+    mode: '0750'
+    recurse: yes
+  loop:
+    - "{{ backend_dir }}"
+    - "{{ frontend_dir }}"
+

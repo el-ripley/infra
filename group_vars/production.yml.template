@@ -1,0 +1,35 @@
+---
+# Template file - Copy to production.yml and fill with actual values
+# Then encrypt secrets with: ansible-vault encrypt secrets/vault.yml
+
+# This file shows the structure of variables needed
+# Actual values should be in secrets/vault.yml (encrypted)
+
+# Database Configuration
+postgres_user: "el-ripley-user"
+postgres_db_name: "el_ripley"
+postgres_port: 5434
+
+# Redis Configuration
+redis_port: 6379
+redis_db: 0
+
+# JWT Configuration
+jwt_algorithm: "HS256"
+access_token_expire_minutes: 15
+refresh_token_expire_days: 30
+
+# Facebook Configuration
+fb_graph_version: "v23.0"
+
+# AWS Configuration
+aws_region: "ap-southeast-2"
+
+# Application URLs
+backend_url: "https://be.elripley.com"
+allowed_frontend_urls: "https://elripley.com,https://www.elripley.com"
+
+# Frontend Configuration
+frontend_redirect_url: "https://elripley.com"
+frontend_api_base_url: "https://be.elripley.com"
+

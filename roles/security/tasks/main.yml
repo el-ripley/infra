@@ -1,0 +1,226 @@
+---
+- name: Update system packages
+  apt:
+    update_cache: yes
+    upgrade: dist
+    autoremove: yes
+    autoclean: yes
+
+- name: Install security tools
+  apt:
+    name:
+      - ufw
+      - fail2ban
+      - unattended-upgrades
+      - rkhunter
+      - logwatch
+      - apt-transport-https
+      - ca-certificates
+      - curl
+      - gnupg
+      - lsb-release
+    state: present
+
+- name: Configure automatic security updates
+  copy:
+    content: |
+      APT::Periodic::Update-Package-Lists "1";
+      APT::Periodic::Download-Upgradeable-Packages "1";
+      APT::Periodic::AutocleanInterval "7";
+      APT::Periodic::Unattended-Upgrade "1";
+    dest: /etc/apt/apt.conf.d/50unattended-upgrades-periodic
+    mode: '0644'
+
+- name: Reset UFW to defaults (if needed)
+  command: ufw --force reset
+  changed_when: false
+  ignore_errors: yes
+
+- name: Set UFW default deny incoming
+  command: ufw default deny incoming
+  changed_when: false
+
+- name: Set UFW default allow outgoing
+  command: ufw default allow outgoing
+  changed_when: false
+
+- name: Allow SSH on current port (22) - keep connection alive
+  command: ufw allow 22/tcp
+  changed_when: false
+
+- name: Allow SSH on new custom port - BEFORE changing SSH config
+  command: ufw allow {{ ssh_port }}/tcp
+  changed_when: false
+
+- name: Allow HTTP
+  command: ufw allow 80/tcp
+  changed_when: false
+
+- name: Allow HTTPS
+  command: ufw allow 443/tcp
+  changed_when: false
+
+- name: Enable UFW
+  command: ufw --force enable
+  changed_when: false
+
+- name: Backup SSH config before changes
+  copy:
+    src: /etc/ssh/sshd_config
+    dest: /etc/ssh/sshd_config.backup.ansible
+    remote_src: yes
+  changed_when: false
+
+- name: Configure SSH port and security settings
+  lineinfile:
+    path: /etc/ssh/sshd_config
+    regexp: "{{ item.regexp }}"
+    line: "{{ item.line }}"
+    backup: yes
+  loop:
+    - { regexp: '^#?Port', line: 'Port {{ ssh_port }}' }
+    - { regexp: '^#?PermitRootLogin', line: 'PermitRootLogin no' }
+    - { regexp: '^#?PasswordAuthentication', line: 'PasswordAuthentication no' }
+    - { regexp: '^#?PubkeyAuthentication', line: 'PubkeyAuthentication yes' }
+    - { regexp: '^#?MaxAuthTries', line: 'MaxAuthTries 3' }
+    - { regexp: '^#?ClientAliveInterval', line: 'ClientAliveInterval 300' }
+    - { regexp: '^#?ClientAliveCountMax', line: 'ClientAliveCountMax 2' }
+    - { regexp: '^#?X11Forwarding', line: 'X11Forwarding no' }
+    - { regexp: '^#?AllowTcpForwarding', line: 'AllowTcpForwarding no' }
+  notify: restart sshd
+
+- name: Test SSH configuration before restart
+  command: sshd -t
+  changed_when: false
+  failed_when: false
+  register: sshd_test
+
+- name: Fail if SSH config test failed
+  fail:
+    msg: "SSH configuration test failed. Check /etc/ssh/sshd_config for errors. Backup saved at /etc/ssh/sshd_config.backup.ansible"
+  when: sshd_test.rc != 0
+
+- name: Ensure SSH service is restarted after config change
+  systemd:
+    name: ssh
+    state: restarted
+
+- name: Wait for SSH to be ready on new port
+  wait_for:
+    host: localhost
+    port: "{{ ssh_port }}"
+    delay: 5
+    timeout: 30
+  delegate_to: localhost
+  become: false
+  ignore_errors: yes
+
+- name: Verify SSH is listening on new port
+  command: ss -tlnp | grep ":{{ ssh_port }}"
+  register: ssh_port_check
+  changed_when: false
+  failed_when: false
+
+- name: Display SSH port status and important notes
+  debug:
+    msg:
+      - "=========================================="
+      - "SSH Configuration Complete"
+      - "=========================================="
+      - "SSH is configured to listen on port {{ ssh_port }}"
+      - "Port check result: {{ 'SUCCESS ✓' if ssh_port_check.rc == 0 else 'FAILED - Please check manually' }}"
+      - ""
+      - "IMPORTANT SECURITY NOTES:"
+      - "  • Port 22 is still OPEN for safety"
+      - "  • Test connection on port {{ ssh_port }} BEFORE closing port 22"
+      - "  • Test command: ssh -p {{ ssh_port }} -i ~/.ssh/ripley1 root@{{ ansible_host }}"
+      - "  • After successful test, you can optionally close port 22"
+      - "  • SSH config backup saved at: /etc/ssh/sshd_config.backup.ansible"
+      - "=========================================="
+
+- name: Create fail2ban jail for SSH
+  copy:
+    content: |
+      [sshd]
+      enabled = true
+      port = {{ ssh_port }}
+      filter = sshd
+      logpath = /var/log/auth.log
+      maxretry = {{ fail2ban_maxretry }}
+      findtime = {{ fail2ban_findtime }}
+      bantime = {{ fail2ban_ban_time }}
+      ignoreip = 127.0.0.1/8 ::1
+    dest: /etc/fail2ban/jail.d/sshd.local
+    mode: '0644'
+  notify: restart fail2ban
+
+- name: Create fail2ban jail for nginx
+  copy:
+    content: |
+      [nginx-limit-req]
+      enabled = true
+      filter = nginx-limit-req
+      logpath = /var/log/nginx/error.log
+      maxretry = 10
+      findtime = 600
+      bantime = 3600
+    dest: /etc/fail2ban/jail.d/nginx.local
+    mode: '0644'
+  notify: restart fail2ban
+
+- name: Apply kernel security parameters
+  command: sysctl -w {{ item.name }}={{ item.value }}
+  loop:
+    - { name: 'net.ipv4.ip_forward', value: '0' }
+    - { name: 'net.ipv4.conf.all.send_redirects', value: '0' }
+    - { name: 'net.ipv4.conf.default.send_redirects', value: '0' }
+    - { name: 'net.ipv4.conf.all.accept_redirects', value: '0' }
+    - { name: 'net.ipv4.conf.default.accept_redirects', value: '0' }
+    - { name: 'net.ipv4.conf.all.secure_redirects', value: '0' }
+    - { name: 'net.ipv4.conf.default.secure_redirects', value: '0' }
+    - { name: 'net.ipv4.conf.all.log_martians', value: '1' }
+    - { name: 'net.ipv4.conf.default.log_martians', value: '1' }
+    - { name: 'net.ipv4.icmp_echo_ignore_broadcasts', value: '1' }
+    - { name: 'net.ipv4.icmp_ignore_bogus_error_responses', value: '1' }
+    - { name: 'net.ipv4.conf.all.rp_filter', value: '1' }
+    - { name: 'net.ipv4.conf.default.rp_filter', value: '1' }
+    - { name: 'net.ipv4.tcp_syncookies', value: '1' }
+    - { name: 'net.ipv6.conf.all.accept_redirects', value: '0' }
+    - { name: 'net.ipv6.conf.default.accept_redirects', value: '0' }
+
+- name: Create sysctl configuration file
+  copy:
+    content: |
+      # Kernel security parameters
+      net.ipv4.ip_forward = 0
+      net.ipv4.conf.all.send_redirects = 0
+      net.ipv4.conf.default.send_redirects = 0
+      net.ipv4.conf.all.accept_redirects = 0
+      net.ipv4.conf.default.accept_redirects = 0
+      net.ipv4.conf.all.secure_redirects = 0
+      net.ipv4.conf.default.secure_redirects = 0
+      net.ipv4.conf.all.log_martians = 1
+      net.ipv4.conf.default.log_martians = 1
+      net.ipv4.icmp_echo_ignore_broadcasts = 1
+      net.ipv4.icmp_ignore_bogus_error_responses = 1
+      net.ipv4.conf.all.rp_filter = 1
+      net.ipv4.conf.default.rp_filter = 1
+      net.ipv4.tcp_syncookies = 1
+      net.ipv6.conf.all.accept_redirects = 0
+      net.ipv6.conf.default.accept_redirects = 0
+    dest: /etc/sysctl.d/99-security.conf
+    mode: '0644'
+
+- name: Initialize rkhunter database
+  command: rkhunter --update
+  changed_when: false
+  ignore_errors: yes
+  register: rkhunter_result
+  failed_when: false
+
+- name: Enable and start fail2ban
+  systemd:
+    name: fail2ban
+    enabled: yes
+    state: started
+

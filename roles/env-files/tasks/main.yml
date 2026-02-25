@@ -1,0 +1,47 @@
+---
+- name: Check if backend .env.example exists
+  stat:
+    path: "{{ backend_dir }}/.env.exmaple.be"
+  register: backend_env_example
+
+- name: Check if frontend .env.example exists
+  stat:
+    path: "{{ frontend_dir }}/.env.exmaple.fe"
+  register: frontend_env_example
+
+- name: Create backend .env from template
+  template:
+    src: backend.env.j2
+    dest: "{{ backend_dir }}/.env"
+    owner: "{{ deploy_user }}"
+    group: "{{ deploy_group }}"
+    mode: '0600'
+  vars:
+    vault_openai_api_key: "{{ vault_openai_api_key | default('') }}"
+    vault_jwt_secret_key: "{{ vault_jwt_secret_key }}"
+    vault_encryption_key: "{{ vault_encryption_key }}"
+    vault_fb_webhook_verify_token: "{{ vault_fb_webhook_verify_token }}"
+    vault_fb_app_id: "{{ vault_fb_app_id }}"
+    vault_fb_app_secret: "{{ vault_fb_app_secret }}"
+    vault_postgres_password: "{{ vault_postgres_password }}"
+    vault_redis_password: "{{ vault_redis_password }}"
+    vault_aws_access_key_id: "{{ vault_aws_access_key_id | default('') }}"
+    vault_aws_secret_access_key: "{{ vault_aws_secret_access_key | default('') }}"
+    vault_aws_bucket_name: "{{ vault_aws_bucket_name | default('') }}"
+    vault_backend_url: "{{ vault_backend_url | default('https://be.elripley.com') }}"
+    vault_allowed_frontend_urls: "{{ vault_allowed_frontend_urls | default('https://elripley.com,https://www.elripley.com') }}"
+  no_log: true
+
+- name: Create frontend .env from template
+  template:
+    src: frontend.env.j2
+    dest: "{{ frontend_dir }}/.env"
+    owner: "{{ deploy_user }}"
+    group: "{{ deploy_group }}"
+    mode: '0600'
+  vars:
+    vault_fb_app_id: "{{ vault_fb_app_id }}"
+    vault_backend_url: "{{ vault_backend_url | default('https://be.elripley.com') }}"
+    vault_frontend_redirect_url: "{{ vault_frontend_redirect_url | default('https://elripley.com') }}"
+  no_log: true
+

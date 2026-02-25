@@ -1,0 +1,17 @@
+---
+- name: Deploy Applications Only
+  hosts: production
+  become: yes
+  vars_files:
+    - ../secrets/vault.yml
+  vars:
+    ansible_python_interpreter: /usr/bin/python3
+
+  roles:
+    - deploy-user
+    - docker
+    - python
+    - git
+    - env-files
+    - fix-security
+

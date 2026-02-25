@@ -1,0 +1,35 @@
+---
+# Server Configuration
+ssh_port: 22822  # Custom SSH port - CHANGE THIS
+deploy_user: deployer
+deploy_group: deployers
+deploy_user_home: "/home/{{ deploy_user }}"
+
+# GitLab Configuration
+gitlab_host_alias: brucevllaine93
+gitlab_ssh_key_name: brucevllaine93_rsa
+backend_repo: git@brucevllaine93:ybds/ai-agent.git
+frontend_repo: git@brucevllaine93:el-ripley/fe-ai-agent-v2.git
+
+# Directory Structure
+deploy_base_dir: /var/deploy
+backend_dir: "{{ deploy_base_dir }}/be-ai-agent"
+frontend_dir: "{{ deploy_base_dir }}/fe-el-ripley-v2"
+
+# Security Configuration
+fail2ban_ban_time: 3600
+fail2ban_findtime: 600
+fail2ban_maxretry: 3
+
+# Application Configuration
+app_env: production
+debug: false
+log_level: INFO
+
+# Python Configuration
+python_version: "3.11"
+poetry_version: "1.7.1"
+
+# Docker Configuration
+docker_compose_version: "2.24.0"
+
